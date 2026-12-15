@@ -6,6 +6,9 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioTrack;
 import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.Voice;
@@ -22,6 +25,7 @@ import java.util.Set;
 
 public class MainActivity extends Activity {
     private TextToSpeech tts;
+    private BackgroundMusic backgroundMusic;
     private boolean dismissed = false;
     private static final String GREETING =
             "سلام، خوش آمدید. امیدوارم روزی زیبا و پر از آرامش داشته باشید.";
@@ -111,6 +115,9 @@ public class MainActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(root);
 
+        backgroundMusic = new BackgroundMusic();
+        backgroundMusic.start();
+
         close.setOnClickListener(v -> dismissWelcome());
         root.setOnClickListener(v -> { /* The close button is the only dismissal action. */ });
 
@@ -124,6 +131,95 @@ public class MainActivity extends Activity {
                 }
             }
         });
+    }
+
+
+    // Original, softly synthesized instrumental loop; no external music or permissions needed.
+    private class BackgroundMusic {
+        private static final int SAMPLE_RATE = 22050;
+        private static final int BLOCK = 1024;
+        private volatile boolean running = false;
+        private AudioTrack track;
+        private Thread worker;
+
+        private final double[] melody = {
+            523.25, 659.25, 783.99, 1046.50, 987.77, 783.99, 659.25, 587.33,
+            493.88, 587.33, 659.25, 783.99, 880.00, 783.99, 659.25, 587.33
+        };
+        private final double[][] chords = {
+            {130.81, 164.81, 196.00}, {146.83, 174.61, 220.00},
+            {123.47, 155.56, 185.00}, {130.81, 164.81, 196.00}
+        };
+
+        void start() {
+            if (running) return;
+            running = true;
+            worker = new Thread(() -> {
+                try {
+                    int min = AudioTrack.getMinBufferSize(SAMPLE_RATE,
+                            AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
+                    int bufferBytes = Math.max(min, BLOCK * 4);
+                    track = new AudioTrack.Builder()
+                            .setAudioAttributes(new AudioAttributes.Builder()
+                                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                                    .build())
+                            .setAudioFormat(new AudioFormat.Builder()
+                                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                    .setSampleRate(SAMPLE_RATE)
+                                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                                    .build())
+                            .setBufferSizeInBytes(bufferBytes)
+                            .setTransferMode(AudioTrack.MODE_STREAM)
+                            .build();
+                    track.setVolume(0.16f);
+                    track.play();
+                    short[] buffer = new short[BLOCK];
+                    long frame = 0;
+                    while (running) {
+                        for (int i = 0; i < BLOCK; i++, frame++) {
+                            double time = frame / (double) SAMPLE_RATE;
+                            double loopTime = time % 8.0;
+                            int noteIndex = (int)(loopTime / 0.5);
+                            double noteTime = loopTime - noteIndex * 0.5;
+                            double attack = Math.min(1.0, noteTime / 0.025);
+                            double noteEnv = attack * Math.exp(-3.2 * noteTime);
+                            double f = melody[noteIndex];
+                            double tone = Math.sin(2.0 * Math.PI * f * time)
+                                    + 0.25 * Math.sin(2.0 * Math.PI * f * 2.0 * time);
+                            int chordIndex = ((int)(loopTime / 2.0)) % 4;
+                            double pad = 0;
+                            for (int j = 0; j < 3; j++) {
+                                pad += Math.sin(2.0 * Math.PI * chords[chordIndex][j] * time);
+                            }
+                            double fade = Math.min(1.0, Math.min(loopTime / 0.35,
+                                    (8.0 - loopTime) / 0.35));
+                            double sample = (0.105 * tone * noteEnv + 0.012 * pad) * fade;
+                            sample = Math.max(-0.9, Math.min(0.9, sample));
+                            buffer[i] = (short)(sample * 32767);
+                        }
+                        if (track.write(buffer, 0, buffer.length, AudioTrack.WRITE_BLOCKING) < 0) break;
+                    }
+                } catch (Exception ignored) {
+                    // The welcome screen remains usable if audio is unavailable.
+                } finally {
+                    if (track != null) {
+                        try { track.pause(); track.flush(); track.stop(); } catch (Exception ignored) {}
+                        track.release();
+                        track = null;
+                    }
+                }
+            }, "Nooshin-Background-Music");
+            worker.start();
+        }
+
+        void stop() {
+            running = false;
+            if (track != null) {
+                try { track.pause(); track.flush(); } catch (Exception ignored) {}
+            }
+            if (worker != null) worker.interrupt();
+        }
     }
 
     // Lightweight animated flower/petal overlay, drawn natively for smooth performance.
@@ -230,6 +326,10 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (backgroundMusic != null) {
+            backgroundMusic.stop();
+            backgroundMusic = null;
+        }
         if (tts != null) {
             tts.stop();
             tts.shutdown();
