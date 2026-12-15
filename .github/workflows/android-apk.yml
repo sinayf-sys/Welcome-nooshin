@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - floral-welcome-boot
 
 permissions:
   contents: read
