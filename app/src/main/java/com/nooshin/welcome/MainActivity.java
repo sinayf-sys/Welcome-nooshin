@@ -2,12 +2,15 @@ package com.nooshin.welcome;
 
 import android.app.Activity;
 import android.graphics.Color;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.Voice;
 import android.view.Gravity;
+import android.view.ViewGroup;
 import android.view.View;
 import android.widget.Button;
 import android.widget.FrameLayout;
@@ -37,6 +40,8 @@ public class MainActivity extends Activity {
                 new int[]{Color.rgb(226, 202, 248), Color.rgb(255, 239, 232),
                           Color.rgb(244, 215, 247)});
         root.setBackground(background);
+
+        root.addView(new FlowerRainView());
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -119,6 +124,72 @@ public class MainActivity extends Activity {
                 }
             }
         });
+    }
+
+    // Lightweight animated flower/petal overlay, drawn natively for smooth performance.
+    private class FlowerRainView extends View {
+        private static final int COUNT = 34;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final float[] x = new float[COUNT];
+        private final float[] y = new float[COUNT];
+        private final float[] speed = new float[COUNT];
+        private final float[] size = new float[COUNT];
+        private final float[] drift = new float[COUNT];
+        private final float[] angle = new float[COUNT];
+        private final float[] spin = new float[COUNT];
+        private final int[] colors = new int[COUNT];
+        private final long start = android.os.SystemClock.uptimeMillis();
+        private final int[] palette = {0xffff8fbd, 0xffffc1d8, 0xffd8a1ef, 0xfff4a6c8, 0xffffffff, 0xffc7a2e8};
+
+        FlowerRainView() {
+            super(MainActivity.this);
+            setLayerType(View.LAYER_TYPE_HARDWARE, null);
+            setClickable(false);
+            setFocusable(false);
+            java.util.Random random = new java.util.Random(27);
+            for (int i = 0; i < COUNT; i++) {
+                x[i] = random.nextFloat();
+                y[i] = random.nextFloat();
+                speed[i] = 38f + random.nextFloat() * 76f;
+                size[i] = 4f + random.nextFloat() * 6f;
+                drift[i] = 10f + random.nextFloat() * 24f;
+                angle[i] = random.nextFloat() * 360f;
+                spin[i] = -55f + random.nextFloat() * 110f;
+                colors[i] = palette[random.nextInt(palette.length)];
+            }
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float elapsed = (android.os.SystemClock.uptimeMillis() - start) / 1000f;
+            for (int i = 0; i < COUNT; i++) {
+                float px = x[i] * w + (float)Math.sin(elapsed * 0.9f + i) * drift[i];
+                float py = ((y[i] * h + elapsed * speed[i]) % (h + 36f)) - 18f;
+                float a = angle[i] + elapsed * spin[i];
+                canvas.save();
+                canvas.translate(px, py);
+                canvas.rotate(a);
+                paint.setColor(colors[i]);
+                paint.setStyle(Paint.Style.FILL);
+                if (i % 5 == 0) {
+                    float r = size[i] * 0.48f;
+                    for (int p = 0; p < 5; p++) {
+                        canvas.save();
+                        canvas.rotate(p * 72f);
+                        canvas.drawOval(-r * 0.45f, -r * 1.65f, r * 0.45f, -r * 0.25f, paint);
+                        canvas.restore();
+                    }
+                    paint.setColor(0xffffd66b);
+                    canvas.drawCircle(0, 0, r * 0.38f, paint);
+                } else {
+                    canvas.drawOval(-size[i] * 0.48f, -size[i], size[i] * 0.48f, size[i], paint);
+                }
+                canvas.restore();
+            }
+            postInvalidateDelayed(16);
+        }
     }
 
     private void selectPersianFemaleVoiceIfAvailable() {
